@@ -1,0 +1,5 @@
+# Windows download markers
+*:Zone.Identifier
+# Firebase CLI caches and debug logs
+.firebase/
+*-debug.log

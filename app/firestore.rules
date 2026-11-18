@@ -1,0 +1,80 @@
+rules_version = '2';
+
+// Who can read and write what. Everything not allowed here is refused.
+// Cloud Functions use the Admin SDK, which skips these rules.
+//
+// Layout: users/{uid} holds settings; under it, topics, slides and notes
+// (yours to read and write) and jobs (written only by the server).
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isOwner(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+
+    // A string field, if present, no longer than [max] characters.
+    function shortText(data, field, max) {
+      return !(field in data) || (data[field] is string && data[field].size() <= max);
+    }
+
+    // A list field, if present, with at most [max] items.
+    function shortList(data, field, max) {
+      return !(field in data) || (data[field] is list && data[field].size() <= max);
+    }
+
+    // Size limits on what the app writes, so no one can fill the database
+    // with huge documents. Notes are capped by Firestore's own 1 MB limit.
+    function sensible(col, data) {
+      return data.size() <= 40
+        && (col != 'topics' || (shortText(data, 'code', 40) && shortText(data, 'name', 120)))
+        && (col != 'slides' || shortText(data, 'ocrText', 20000))
+        && (col != 'notes' || (shortText(data, 'title', 200)
+            && shortList(data, 'tags', 30) && shortList(data, 'sections', 200)
+            && shortList(data, 'cards', 500)))
+        && (col != 'terms' || (shortText(data, 'name', 80) && shortList(data, 'breaks', 30)))
+        && (col != 'courses' || (shortText(data, 'instructor', 120)
+            && shortList(data, 'meetings', 20) && shortList(data, 'weights', 20)))
+        && (col != 'deadlines' || (shortText(data, 'title', 200)
+            && shortText(data, 'notes', 5000) && shortList(data, 'reminders', 10)))
+        && (col != 'focus' || shortText(data, 'label', 200));
+    }
+
+    // Your profile and settings: only you. Plan and usage are set by the
+    // server, so the app can't give itself more notes.
+    match /users/{uid} {
+      allow read, delete: if isOwner(uid);
+      allow create, update: if isOwner(uid)
+        && request.resource.data.size() <= 30
+        && shortList(request.resource.data, 'fcmTokens', 20)
+        && !request.resource.data.diff(resource == null ? {} : resource.data)
+            .affectedKeys().hasAny(['plan', 'notesUsed', 'notesLimit']);
+
+      // Generation jobs and their progress: the server writes, you read.
+      match /jobs/{jobId} {
+        allow read: if isOwner(uid);
+        allow write: if false;
+      }
+
+      // Topics, slides, notes, terms, course details, deadlines and focus
+      // sessions: one level under you, nothing deeper.
+      match /{col}/{docId} {
+        allow read, delete: if isOwner(uid);
+        allow create, update: if isOwner(uid)
+          && col in ['topics', 'slides', 'notes', 'terms', 'courses', 'deadlines', 'focus']
+          && sensible(col, request.resource.data);
+      }
+    }
+
+    // Cached slide readings, keyed by image hash: the server only.
+    match /extractions/{hash} {
+      allow read, write: if false;
+    }
+
+    // Shared read-only notes: anyone with the token can read one note;
+    // only the server creates or revokes them.
+    match /shares/{token} {
+      allow get: if resource.data.revoked != true;
+      allow list, write: if false;
+    }
+  }
+}
