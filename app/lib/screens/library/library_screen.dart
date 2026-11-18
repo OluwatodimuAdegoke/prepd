@@ -72,11 +72,11 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                   ),
                 ),
                 PillButton(
-                  label: '+ New topic',
+                  label: '+ Add course',
                   style: PillStyle.outline,
                   height: 40,
                   expand: false,
-                  onTap: () => context.push('/topic/new'),
+                  onTap: () => context.push('/course/add'),
                 ),
               ],
             ),
@@ -206,7 +206,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                 ),
             ],
             const SizedBox(height: 18),
-            const SectionLabel('Topics'),
+            const SectionLabel('Courses'),
             const SizedBox(height: 10),
             GridView.count(
               crossAxisCount: 2,

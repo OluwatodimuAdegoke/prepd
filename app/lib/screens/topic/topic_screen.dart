@@ -254,8 +254,8 @@ class _TopicScreenState extends ConsumerState<TopicScreen> {
                   children: [
                     Expanded(
                       child: PillButton(
-                        label: 'Gallery or PDF',
-                        icon: Icons.add,
+                        label: 'Import',
+                        icon: Icons.file_upload_outlined,
                         style: PillStyle.surface,
                         height: 60,
                         onTap: () => _addFromGallery(context, topic),

@@ -371,12 +371,12 @@ class _NoteScreenState extends ConsumerState<NoteScreen> {
                       CircleIconButton(
                         icon: Icons.arrow_back,
                         label: 'Back',
-                        filled: false,
                         onTap: () {
                           _commit();
                           context.pop();
                         },
                       ),
+                      const SizedBox(width: 12),
                       Expanded(
                         child: Text.rich(
                           TextSpan(
@@ -398,26 +398,28 @@ class _NoteScreenState extends ConsumerState<NoteScreen> {
                       CircleIconButton(
                         icon: Icons.ios_share,
                         label: 'Share and export',
-                        filled: false,
                         onTap: () => _share(context, note),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 10),
-                  Container(
-                    width: 52,
-                    height: 52,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: topic?.color ?? AppColors.accent,
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    child: Icon(
-                      Icons.description_outlined,
-                      color: topic == null
-                          ? AppColors.onAccent
-                          : AppColors.onTopic,
-                      size: 28,
+                  const SizedBox(height: 14),
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: Container(
+                      width: 52,
+                      height: 52,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: topic?.color ?? AppColors.accent,
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: Icon(
+                        Icons.description_outlined,
+                        color: topic == null
+                            ? AppColors.onAccent
+                            : AppColors.onTopic,
+                        size: 28,
+                      ),
                     ),
                   ),
                   const SizedBox(height: 12),

@@ -85,7 +85,8 @@ class ScrollFill extends StatelessWidget {
   }
 }
 
-/// Round 44×44 icon button with a label for screen readers.
+/// 48×48 rounded-square icon button with a label for screen readers
+/// (the same shape as the new screens' SquareIconButton).
 class CircleIconButton extends StatelessWidget {
   const CircleIconButton({
     super.key,
@@ -102,21 +103,31 @@ class CircleIconButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Semantics(
-      button: true,
-      label: label,
-      child: Material(
-        color: filled ? AppColors.surface : Colors.transparent,
-        shape: CircleBorder(
-          side: filled ? BorderSide(color: AppColors.border) : BorderSide.none,
-        ),
-        child: InkWell(
-          customBorder: const CircleBorder(),
-          onTap: onTap,
-          child: SizedBox(
-            width: 44,
-            height: 44,
-            child: Icon(icon, size: 20, color: AppColors.ink),
+    final shape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(16),
+    );
+    return Tooltip(
+      message: label,
+      child: Semantics(
+        button: true,
+        label: label,
+        excludeSemantics: true,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16),
+            boxShadow: filled ? AppColors.softShadow : null,
+          ),
+          child: Material(
+            color: filled ? AppColors.surface : Colors.transparent,
+            shape: shape,
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: onTap,
+              child: SizedBox.square(
+                dimension: 48,
+                child: Icon(icon, size: 22, color: AppColors.ink),
+              ),
+            ),
           ),
         ),
       ),
@@ -460,7 +471,7 @@ class AppCard extends StatelessWidget {
   /// Defaults to the palette's surface color.
   final Color? color;
 
-  /// Defaults to a hairline in the palette's line color, as in Wallo.
+  /// No outline unless given (cards sit on a soft shadow instead).
   final BorderSide? border;
   final double radius;
 
@@ -468,15 +479,21 @@ class AppCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final shape = RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(radius),
-      side: border ?? BorderSide(color: AppColors.border),
+      side: border ?? BorderSide.none,
     );
-    return Material(
-      color: color ?? AppColors.surface,
-      shape: shape,
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(padding: padding, child: child),
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(radius),
+        boxShadow: color == null ? AppColors.softShadow : null,
+      ),
+      child: Material(
+        color: color ?? AppColors.surface,
+        shape: shape,
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(padding: padding, child: child),
+        ),
       ),
     );
   }

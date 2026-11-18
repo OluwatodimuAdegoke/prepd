@@ -99,7 +99,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
             Semantics(header: true, child: Text('Sign in', style: display(32))),
             const SizedBox(height: 8),
             Text(
-              'No passwords. Your notes sync across your devices.',
+              'No passwords. Your courses and notes sync across your devices.',
               style: TextStyle(color: AppColors.muted, fontSize: 15),
             ),
             const SizedBox(height: 24),

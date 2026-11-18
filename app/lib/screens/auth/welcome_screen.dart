@@ -13,22 +13,19 @@ class WelcomeScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final steps = [
       (
-        '1',
-        'Snap into a topic',
-        'Shoot slides during class. They stay in the app.',
-        true,
+        Icons.event_available_rounded,
+        'Every deadline in one place',
+        'Type in your classes or snap the syllabus. Reminders before each one.',
       ),
       (
-        '2',
-        'Generate the note',
-        'One tap when you’re done. Charts come out editable.',
-        false,
+        Icons.edit_note_rounded,
+        'Notes for each course',
+        'Write them yourself, or snap the slides and get a note to edit.',
       ),
       (
-        '3',
-        'Study and keep it light',
-        'Flashcards, a summary, and no full camera roll.',
-        false,
+        Icons.timer_outlined,
+        'Focus that counts',
+        'A study timer: flip the phone face down to start.',
       ),
     ];
     return Scaffold(
@@ -43,9 +40,9 @@ class WelcomeScreen extends StatelessWidget {
               child: Text.rich(
                 TextSpan(
                   children: [
-                    const TextSpan(text: 'Snap the slides.\n'),
+                    const TextSpan(text: 'Every class,\n'),
                     TextSpan(
-                      text: 'Keep the notes.',
+                      text: 'prepped.',
                       style: TextStyle(color: AppColors.accentText),
                     ),
                   ],
@@ -55,7 +52,7 @@ class WelcomeScreen extends StatelessWidget {
             ),
             const SizedBox(height: 16),
             Text(
-              'Turn slide photos into a real note, with tables, code and diagrams you can edit and every line linked to its slide.',
+              'Your deadlines, notes and study time for every course, in one app.',
               style: TextStyle(
                 color: AppColors.muted,
                 fontSize: 16,
@@ -63,7 +60,7 @@ class WelcomeScreen extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 24),
-            for (final (n, title, body, first) in steps)
+            for (final (icon, title, body) in steps)
               Padding(
                 padding: const EdgeInsets.only(bottom: 12),
                 child: AppCard(
@@ -72,22 +69,14 @@ class WelcomeScreen extends StatelessWidget {
                   child: Row(
                     children: [
                       Container(
-                        width: 40,
-                        height: 40,
+                        width: 44,
+                        height: 44,
                         alignment: Alignment.center,
                         decoration: BoxDecoration(
-                          color: first ? AppColors.accent : AppColors.fill,
-                          borderRadius: BorderRadius.circular(12),
+                          color: AppColors.accent.withValues(alpha: 0.16),
+                          borderRadius: BorderRadius.circular(14),
                         ),
-                        child: Text(
-                          n,
-                          style: display(
-                            17,
-                            color: first
-                                ? AppColors.onAccent
-                                : AppColors.accent,
-                          ),
-                        ),
+                        child: Icon(icon, color: AppColors.accentText),
                       ),
                       const SizedBox(width: 14),
                       Expanded(

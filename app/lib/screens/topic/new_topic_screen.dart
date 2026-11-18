@@ -63,7 +63,7 @@ class _NewTopicScreenState extends ConsumerState<NewTopicScreen> {
             Text('New topic', style: display(30)),
             const SizedBox(height: 6),
             Text(
-              'A class, a talk, anything you’ll snap slides from.',
+              'A class, a talk, anything you take notes on.',
               style: TextStyle(color: AppColors.muted),
             ),
             const SizedBox(height: 24),
