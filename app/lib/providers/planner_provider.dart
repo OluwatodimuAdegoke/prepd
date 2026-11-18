@@ -7,6 +7,7 @@ import 'package:uuid/uuid.dart';
 
 import '../data/planner_repository.dart';
 import '../models/planner.dart';
+import '../services/prefs.dart';
 import 'library_provider.dart';
 
 /// Terms, course details, deadlines and focus sessions, kept in step with
@@ -262,14 +263,16 @@ class PlannerNotifier extends Notifier<PlannerState> {
         s.cancel();
       }
     });
-    return const PlannerState(
-      terms: [],
-      courses: [],
-      deadlines: [],
-      focus: [],
-      currentTermId: null,
+    return PlannerState(
+      terms: const [],
+      courses: const [],
+      deadlines: const [],
+      focus: const [],
+      currentTermId: ref.read(prefsProvider).getString('viewedTerm'),
     );
   }
+
+  void _view(String? id) => ref.read(prefsProvider).setString('viewedTerm', id);
 
   String _id(String prefix) => '$prefix-${_uuid.v4().substring(0, 8)}';
 
@@ -281,11 +284,15 @@ class PlannerNotifier extends Notifier<PlannerState> {
           : [...state.terms, term],
       currentTermId: term.id,
     );
+    _view(term.id);
     unawaited(_repo.saveTerm(term));
   }
 
   /// Shows [id]'s courses and classes (doesn't change the term itself).
-  void selectTerm(String id) => state = state.copyWith(currentTermId: id);
+  void selectTerm(String id) {
+    state = state.copyWith(currentTermId: id);
+    _view(id);
+  }
 
   Term newTerm({
     required String name,

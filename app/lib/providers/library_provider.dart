@@ -12,6 +12,7 @@ import '../services/auth_service.dart';
 import 'edit_history.dart';
 import '../services/slide_files.dart';
 import '../services/upload_queue.dart';
+import '../services/prefs.dart';
 import '../theme/app_colors.dart';
 
 /// Everything you've captured and generated, kept in step with the
@@ -610,10 +611,33 @@ class Settings {
 }
 
 class SettingsNotifier extends Notifier<Settings> {
-  @override
-  Settings build() => const Settings();
+  late Prefs _prefs;
 
-  void update(Settings Function(Settings) change) => state = change(state);
+  @override
+  Settings build() {
+    _prefs = ref.watch(prefsProvider);
+    const d = Settings();
+    return Settings(
+      highContrast: _prefs.getBool('highContrast') ?? d.highContrast,
+      largerText: _prefs.getBool('largerText') ?? d.largerText,
+      askAfterGenerating:
+          _prefs.getBool('askAfterGenerating') ?? d.askAfterGenerating,
+      remindersOn: _prefs.getBool('remindersOn') ?? d.remindersOn,
+      flipToFocus: _prefs.getBool('flipToFocus') ?? d.flipToFocus,
+    );
+  }
+
+  /// Changes settings and keeps them for next time (the developer
+  /// switches and the free-note count aren't kept).
+  void update(Settings Function(Settings) change) {
+    state = change(state);
+    _prefs
+      ..setBool('highContrast', state.highContrast)
+      ..setBool('largerText', state.largerText)
+      ..setBool('askAfterGenerating', state.askAfterGenerating)
+      ..setBool('remindersOn', state.remindersOn)
+      ..setBool('flipToFocus', state.flipToFocus);
+  }
 }
 
 final settingsProvider = NotifierProvider<SettingsNotifier, Settings>(

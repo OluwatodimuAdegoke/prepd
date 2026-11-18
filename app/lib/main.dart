@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'providers/library_provider.dart';
 import 'firebase_options.dart';
 import 'router.dart';
+import 'services/prefs.dart';
 import 'services/reminders.dart';
 import 'services/slide_files.dart';
 import 'services/upload_queue.dart';
@@ -26,9 +27,14 @@ Future<void> main() async {
   // first screen draws so thumbnails show straight away.
   final files = DeviceSlideFiles();
   if (!kIsWeb) await files.init();
+  // Settings, palette and viewed term, so the first frame already uses them.
+  final prefs = await Prefs.load();
   runApp(
     ProviderScope(
-      overrides: [if (!kIsWeb) slideFilesProvider.overrideWithValue(files)],
+      overrides: [
+        prefsProvider.overrideWithValue(prefs),
+        if (!kIsWeb) slideFilesProvider.overrideWithValue(files),
+      ],
       child: const SlideToNotesApp(),
     ),
   );

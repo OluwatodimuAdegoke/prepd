@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../services/prefs.dart';
 
 /// The palettes. Coral Night (dark) is Prepd's default and Coral Day its
 /// light twin; the Wallo palettes stay as options in Settings › Appearance.
@@ -198,13 +199,21 @@ class AppPalette {
   );
 }
 
-/// The chosen palette. In memory for the frontend phase; saved with the
-/// rest of the settings once there's a backend.
+/// The chosen palette, kept on the phone across restarts.
 class PaletteNotifier extends Notifier<PaletteKey> {
   @override
-  PaletteKey build() => PaletteKey.coral;
+  PaletteKey build() {
+    final saved = ref.watch(prefsProvider).getString('palette');
+    return PaletteKey.values.firstWhere(
+      (k) => k.name == saved,
+      orElse: () => PaletteKey.coral,
+    );
+  }
 
-  void select(PaletteKey key) => state = key;
+  void select(PaletteKey key) {
+    state = key;
+    ref.read(prefsProvider).setString('palette', key.name);
+  }
 }
 
 final paletteProvider = NotifierProvider<PaletteNotifier, PaletteKey>(
