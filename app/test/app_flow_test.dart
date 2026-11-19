@@ -37,6 +37,23 @@ void main() {
     AppText.useGoogleFonts = false;
   });
 
+  testWidgets('search stays visible with the keyboard up', (tester) async {
+    final c = await _signedIn(tester);
+    c.read(routerProvider).push('/search');
+    await tester.pumpAndSettle();
+    // A phone keyboard takes about 300 pt.
+    tester.view.viewInsets = const FakeViewPadding(bottom: 300 * 3);
+    addTearDown(tester.view.resetViewInsets);
+    await tester.pumpAndSettle();
+    final field = tester.getRect(find.byType(TextField));
+    expect(field.height, greaterThan(30));
+    expect(field.top, greaterThanOrEqualTo(0));
+    await tester.enterText(find.byType(TextField), 'round');
+    await tester.pumpAndSettle();
+    expect(find.text('CPU scheduling'), findsWidgets);
+    expect(find.byKey(const ValueKey('nav-Today')), findsNothing);
+  });
+
   testWidgets('sign in from welcome lands on Today', (tester) async {
     await _phone(tester);
     await tester.pumpWidget(const ProviderScope(child: SlideToNotesApp()));

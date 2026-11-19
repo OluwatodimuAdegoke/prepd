@@ -75,20 +75,31 @@ class WithNav extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // This Scaffold already shrinks for the keyboard, so the page inside
+    // mustn't shrink again (it would end up with no height and draw
+    // nothing). The nav bar steps aside while typing.
+    final typing = MediaQuery.viewInsetsOf(context).bottom > 0;
     return Scaffold(
       body: Column(
         children: [
           Expanded(
-            child: MediaQuery.removePadding(
+            child: MediaQuery.removeViewInsets(
               context: context,
               removeBottom: true,
-              child: child,
+              child: Builder(
+                builder: (context) => MediaQuery.removePadding(
+                  context: context,
+                  removeBottom: !typing,
+                  child: child,
+                ),
+              ),
             ),
           ),
-          BubbleNavBar(
-            currentIndex: tab,
-            onTap: (i) => context.go(tabPaths[i]),
-          ),
+          if (!typing)
+            BubbleNavBar(
+              currentIndex: tab,
+              onTap: (i) => context.go(tabPaths[i]),
+            ),
         ],
       ),
     );
