@@ -138,3 +138,17 @@ test('gemini engine writes a note the app can store, in one request', async () =
   assert.deepEqual(note.sections[0].blocks[0].sources, [{ slide: 2 }]);
   assert.equal(hasNestedList(note), false);
 });
+
+test('pickModel chooses the newest stable Flash-Lite', async () => {
+  const { pickModel } = await import('../lib/gemini.js');
+  const m = (name, actions = ['generateContent']) => ({ name: `models/${name}`, supportedActions: actions });
+  assert.equal(
+    pickModel([
+      m('gemini-2.5-flash-lite'), m('gemini-3.5-flash-lite'), m('gemini-3.6-flash-lite-preview'),
+      m('gemini-3.5-flash'), m('gemini-3.5-pro'), m('text-embedding-004', ['embedContent']),
+    ]),
+    'gemini-3.5-flash-lite',
+  );
+  assert.equal(pickModel([m('gemini-3.5-flash'), m('gemini-3.5-flash-tts')]), 'gemini-3.5-flash');
+  assert.equal(pickModel([m('gemini-3.5-pro')]), null);
+});
