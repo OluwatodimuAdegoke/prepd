@@ -471,12 +471,27 @@ class _BigDigits extends StatelessWidget {
                 children: [
                   for (final ch in text.split(''))
                     ch == ':'
+                        // Two dots drawn to fit the gap (a ":" glyph this
+                        // size is wider than the gap and slid under a tile).
                         ? SizedBox(
                             width: 26,
-                            child: Text(
-                              ':',
-                              textAlign: TextAlign.center,
-                              style: AppText.mono(84, color: AppColors.muted),
+                            height: 150,
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                for (var i = 0; i < 2; i++)
+                                  Container(
+                                    width: 10,
+                                    height: 10,
+                                    margin: const EdgeInsets.symmetric(
+                                      vertical: 12,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: AppColors.muted,
+                                      shape: BoxShape.circle,
+                                    ),
+                                  ),
+                              ],
                             ),
                           )
                         : Container(

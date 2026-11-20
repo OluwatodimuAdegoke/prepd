@@ -8,6 +8,7 @@ import 'package:prepd/models/models.dart';
 import 'package:prepd/providers/library_provider.dart';
 import 'package:prepd/router.dart';
 import 'package:prepd/screens/settings/settings_screen.dart';
+import 'package:prepd/services/reminders.dart';
 import 'package:prepd/theme/app_theme.dart';
 import 'package:prepd/theme/palettes.dart';
 import 'package:prepd/widgets/blocks/block_view.dart';
@@ -93,6 +94,48 @@ void main() {
     await tester.tap(find.text('Open note'));
     await tester.pumpAndSettle();
     expect(find.text('Page replacement'), findsWidgets);
+  });
+
+  testWidgets('notify me closes the page and the note still gets made', (
+    tester,
+  ) async {
+    final container = await _signedIn(tester);
+    final router = container.read(routerProvider);
+    router.push('/generating/t-os');
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Notify me when ready'));
+    await tester.tap(find.text('Notify me when ready'));
+    await tester.pumpAndSettle();
+    expect(find.text('Notify me when ready'), findsNothing);
+    expect(router.state.matchedLocation, isNot(startsWith('/generating')));
+
+    await tester.pump(const Duration(seconds: 7));
+    await tester.pumpAndSettle();
+    expect(container.read(libraryProvider).waitingFor('t-os'), isEmpty);
+    expect(container.read(settingsProvider).notesLeft, 3);
+    final reminders = container.read(remindersProvider) as FakeReminders;
+    expect(reminders.shown, contains('Your note is ready'));
+    expect(reminders.lastRoute, startsWith('/keep/'));
+    expect(find.text('Your note is ready'), findsNothing, reason: 'no jump');
+  });
+
+  testWidgets('opening the page again follows the same job', (tester) async {
+    final container = await _signedIn(tester);
+    final router = container.read(routerProvider);
+    router.push('/generating/t-os');
+    await tester.pump(const Duration(seconds: 2));
+    router.pop();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('Notify me when ready'), findsNothing);
+    router.push('/generating/t-os');
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 8));
+    await tester.pumpAndSettle();
+    expect(find.text('Your note is ready'), findsOneWidget);
+    expect(container.read(settingsProvider).notesLeft, 3, reason: 'one note');
+    final reminders = container.read(remindersProvider) as FakeReminders;
+    expect(reminders.shown, isEmpty, reason: 'the page was open');
   });
 
   testWidgets('a failed generation keeps the slides', (tester) async {

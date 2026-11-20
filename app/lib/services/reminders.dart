@@ -117,7 +117,7 @@ abstract class Reminders {
   Future<bool> askPermission();
   Future<void> replaceAll(List<PlannedReminder> reminders);
   Future<void> cancelAll();
-  Future<void> showNow(String title, String body, {String? route});
+  Future<void> showNow(String title, String body, {String? route, int id = 1});
 
   /// A one-off alarm (focus or break ending), kept apart from the deadline
   /// reminders so their resync never removes it.
@@ -276,10 +276,15 @@ class DeviceReminders implements Reminders {
   }
 
   @override
-  Future<void> showNow(String title, String body, {String? route}) async {
+  Future<void> showNow(
+    String title,
+    String body, {
+    String? route,
+    int id = 1,
+  }) async {
     await init(_onTap);
     await _plugin.show(
-      id: 1,
+      id: id,
       title: title,
       body: body,
       notificationDetails: route == '/study' ? _alarm : _details,
@@ -303,8 +308,18 @@ class FakeReminders implements Reminders {
   @override
   Future<void> cancelAll() async => scheduled = [];
   @override
-  Future<void> showNow(String title, String body, {String? route}) async =>
-      shown.add(title);
+  Future<void> showNow(
+    String title,
+    String body, {
+    String? route,
+    int id = 1,
+  }) async {
+    shown.add(title);
+    lastRoute = route;
+  }
+
+  /// Where the last shown notification would open.
+  String? lastRoute;
 
   /// The timer alarm waiting to go off, if any.
   ({int id, DateTime at, String title})? alarm;

@@ -1,18 +1,18 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../providers/library_provider.dart';
+import '../../providers/note_jobs.dart';
 import '../../services/generation_service.dart';
+import '../../services/reminders.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
 
-/// Progress by stage while the note is made. Signed in, this waits for the
-/// slides to upload, starts a job on the server and follows it; otherwise
-/// (preview, or sample slides with no photo) it makes a sample note here.
+/// Progress by stage while the note is made. The work itself runs in
+/// [NoteJobs]; leaving this page (or "Notify me when ready") lets it carry
+/// on and a notification says when it's done.
 class GeneratingScreen extends ConsumerStatefulWidget {
   const GeneratingScreen({super.key, required this.topicId, this.only});
 
@@ -39,167 +39,87 @@ class _GeneratingScreenState extends ConsumerState<GeneratingScreen> {
     'Saving',
   ];
 
-  Timer? _timer;
-  double _progress = 0;
-  late final List<String> _slideIds;
-
-  // On the server (null in preview, or for sample slides with no photo).
-  GenerationService? _server;
-  bool _started = false;
-  int _uploaded = 0;
-  JobProgress? _job;
-  StreamSubscription<JobProgress>? _jobSub;
-  ProviderSubscription<LibraryState>? _libSub;
-
-  int get _slideCount => _slideIds.length;
+  // The work runs in noteJobsProvider, so it carries on if this closes.
+  late final NoteJobs _jobs;
 
   @override
   void initState() {
     super.initState();
-    final waiting = ref
-        .read(libraryProvider)
-        .waitingFor(widget.topicId)
-        .where((s) => widget.only == null || widget.only!.contains(s.id));
-    final photos = [
-      for (final s in waiting)
-        if (s.hash != null) s.id,
-    ];
-    _server = photos.isEmpty ? null : ref.read(generationServiceProvider);
-    _slideIds = _server == null ? [for (final s in waiting) s.id] : photos;
-
-    if (_server == null) {
-      _timer = Timer.periodic(const Duration(milliseconds: 60), (_) => _tick());
-    } else {
-      _libSub = ref.listenManual(
-        libraryProvider,
-        (_, lib) => _onLibrary(lib),
-        fireImmediately: true,
-      );
-    }
+    _jobs = ref.read(noteJobsProvider.notifier)..watch(widget.topicId);
+    // Providers can't change while the screen is being built.
+    Future.microtask(() => _jobs.start(widget.topicId, only: widget.only));
   }
 
   @override
   void dispose() {
-    _timer?.cancel();
-    _jobSub?.cancel();
-    _libSub?.close();
+    _jobs.unwatch(widget.topicId);
     super.dispose();
   }
 
-  // ---- Server ----------------------------------------------------------
-
-  void _onLibrary(LibraryState lib) {
-    final noteId = _job?.noteId;
-    if (noteId != null) {
-      // The note arrives through the library's own sync; open it then.
-      if (lib.note(noteId) != null) _finish(noteId);
-      return;
-    }
-    if (_started) return;
-    final uploaded = lib.slides
-        .where((s) => _slideIds.contains(s.id) && s.storagePath != null)
-        .length;
-    if (uploaded != _uploaded) setState(() => _uploaded = uploaded);
-    if (uploaded == _slideCount) _start();
-  }
-
-  Future<void> _start() async {
-    _started = true;
-    try {
-      final jobId = await _server!.start(widget.topicId, _slideIds);
-      if (!mounted) return;
-      _jobSub = _server!.watch(jobId).listen(_onJob, onError: _fail);
-    } catch (e) {
-      _fail(e);
+  void _onJob(NoteJob? job) {
+    if (job == null || job.running || !mounted) return;
+    _jobs.clear(widget.topicId);
+    if (job.noteId != null) {
+      context.pushReplacement('/keep/${job.noteId}');
+    } else {
+      final why = Uri.encodeQueryComponent(job.failed!);
+      context.pushReplacement('/failed/${widget.topicId}?reason=$why');
     }
   }
 
-  void _onJob(JobProgress job) {
+  Future<void> _notifyMe() async {
+    final reminders = ref.read(remindersProvider);
+    final router = GoRouter.of(context);
+    await reminders.askPermission();
     if (!mounted) return;
-    setState(() => _job = job);
-    switch (job.status) {
-      case JobStatus.failed:
-        _fail(job.error ?? 'Something went wrong on our side.');
-      case JobStatus.done:
-        _onLibrary(ref.read(libraryProvider));
-      default:
+    if (router.canPop()) {
+      router.pop();
+    } else {
+      router.go('/');
     }
   }
 
-  void _fail(Object reason) {
-    if (!mounted) return;
-    _jobSub?.cancel();
-    final why = Uri.encodeQueryComponent(reason.toString());
-    context.pushReplacement('/failed/${widget.topicId}?reason=$why');
-  }
+  NoteJob? get _job => ref.read(noteJobsProvider)[widget.topicId];
 
-  void _finish(String noteId) {
-    if (!mounted) return;
-    _libSub?.close();
-    _libSub = null;
-    _jobSub?.cancel();
-    ref
-        .read(settingsProvider.notifier)
-        .update((s) => s.copyWith(notesLeft: (s.notesLeft - 1).clamp(0, 99)));
-    context.pushReplacement('/keep/$noteId');
-  }
+  int get _slideCount => _job?.slideIds.length ?? 0;
+
+  bool get _onServer => _job?.onServer ?? false;
 
   /// 0–1 across the four server stages.
   double get _serverProgress {
     final job = _job;
-    if (job == null) return 0.15 * (_uploaded / _slideCount);
-    return switch (job.stage) {
-      JobStage.reading => 0.15 + 0.65 * (job.done / job.total.clamp(1, 999)),
-      JobStage.writing => 0.85,
-      JobStage.saving => job.status == JobStatus.done ? 1 : 0.95,
-    };
-  }
-
-  int get _serverStage {
-    final job = _job;
+    final p = job?.job;
     if (job == null) return 0;
-    return switch (job.stage) {
-      JobStage.reading => 1,
-      JobStage.writing => 2,
-      JobStage.saving => 3,
+    if (p == null) return 0.15 * (job.uploaded / _slideCount.clamp(1, 999));
+    return switch (p.stage) {
+      JobStage.reading => 0.15 + 0.65 * (p.done / p.total.clamp(1, 999)),
+      JobStage.writing => 0.85,
+      JobStage.saving => p.status == JobStatus.done ? 1 : 0.95,
     };
   }
 
-  // ---- Sample (no server) ----------------------------------------------
+  int get _serverStage => switch (_job?.job?.stage) {
+    null => 0,
+    JobStage.reading => 1,
+    JobStage.writing => 2,
+    JobStage.saving => 3,
+  };
 
-  void _tick() {
-    final settings = ref.read(settingsProvider);
-    setState(() => _progress += 0.01);
-    if (settings.simulateFailure && _progress >= 0.55) {
-      _timer?.cancel();
-      context.pushReplacement('/failed/${widget.topicId}');
-      return;
-    }
-    if (_progress >= 1) {
-      _timer?.cancel();
-      final note = ref
-          .read(libraryProvider.notifier)
-          .generate(widget.topicId, only: widget.only);
-      ref
-          .read(settingsProvider.notifier)
-          .update((s) => s.copyWith(notesLeft: (s.notesLeft - 1).clamp(0, 99)));
-      context.pushReplacement('/keep/${note.id}');
-    }
-  }
+  double get _progress => _job?.sample ?? 0;
 
-  List<String> get _stages => _server == null ? _sampleStages : _serverStages;
+  List<String> get _stages => _onServer ? _serverStages : _sampleStages;
 
-  int get _stage => _server != null
+  int get _stage => _onServer
       ? _serverStage
       : (_progress * _stages.length).floor().clamp(0, _stages.length - 1);
 
-  double get _shown => _server == null ? _progress : _serverProgress;
+  double get _shown => _onServer ? _serverProgress : _progress;
 
   String _detail(int i) {
-    if (_server != null) {
+    if (_onServer) {
       return switch (i) {
-        0 => '$_uploaded of $_slideCount',
-        1 => '${_job?.done ?? 0} of $_slideCount',
+        0 => '${_job?.uploaded ?? 0} of $_slideCount',
+        1 => '${_job?.job?.done ?? 0} of $_slideCount',
         _ => '',
       };
     }
@@ -212,8 +132,8 @@ class _GeneratingScreenState extends ConsumerState<GeneratingScreen> {
   }
 
   String get _status {
-    if (_server != null) {
-      if (_job == null && _uploaded < _slideCount) {
+    if (_onServer) {
+      if (_job?.job == null && (_job?.uploaded ?? 0) < _slideCount) {
         return 'waiting for upload';
       }
       return 'step ${_stage + 1} of ${_stages.length}';
@@ -226,6 +146,11 @@ class _GeneratingScreenState extends ConsumerState<GeneratingScreen> {
   Widget build(BuildContext context) {
     final topic = ref.watch(
       libraryProvider.select((l) => l.topic(widget.topicId)),
+    );
+    ref.watch(noteJobsProvider.select((m) => m[widget.topicId]));
+    ref.listen(
+      noteJobsProvider.select((m) => m[widget.topicId]),
+      (_, job) => _onJob(job),
     );
     return Scaffold(
       body: SafeArea(
@@ -336,7 +261,7 @@ class _GeneratingScreenState extends ConsumerState<GeneratingScreen> {
             const Spacer(),
             Center(
               child: Text(
-                'You can close the app. We’ll notify you when it’s ready.',
+                'You can leave this page. We’ll notify you when it’s ready.',
                 textAlign: TextAlign.center,
                 style: TextStyle(color: AppColors.muted, fontSize: 13),
               ),
@@ -345,13 +270,7 @@ class _GeneratingScreenState extends ConsumerState<GeneratingScreen> {
             PillButton(
               label: 'Notify me when ready',
               style: PillStyle.light,
-              onTap: () {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('We’ll notify you when the note is ready'),
-                  ),
-                );
-              },
+              onTap: _notifyMe,
             ),
           ],
         ),
