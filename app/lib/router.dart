@@ -23,6 +23,7 @@ import 'screens/note/block_editors.dart';
 import 'screens/note/edit_diagram_screen.dart';
 import 'screens/note/note_screen.dart';
 import 'screens/search/search_screen.dart';
+import 'services/syllabus_reader.dart';
 import 'screens/settings/settings_screen.dart';
 import 'screens/snap/snap_screen.dart';
 import 'screens/study/flashcard_screen.dart';
@@ -110,7 +111,8 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/course/add', builder: (_, _) => const CourseFormScreen()),
       GoRoute(
         path: '/course/review',
-        builder: (_, _) => const SyllabusReviewScreen(),
+        builder: (_, state) =>
+            SyllabusReviewScreen(result: state.extra as SyllabusResult?),
       ),
       GoRoute(
         path: '/course/:id',

@@ -23,7 +23,9 @@ Future<void> _loadFonts() async {
   }
   await text.load();
   final root = Platform.environment['FLUTTER_ROOT'] ?? '';
-  final icons = File('$root/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf');
+  final icons = File(
+    '$root/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf',
+  );
   if (icons.existsSync()) {
     final l = FontLoader('MaterialIcons')
       ..addFont(Future.value(ByteData.sublistView(icons.readAsBytesSync())));
@@ -33,11 +35,12 @@ Future<void> _loadFonts() async {
 
 void main() {
   final out = Platform.environment['SNAP_OUT'];
-  final routes = (Platform.environment['SNAP_ROUTES'] ??
-          '/welcome,/sign-in,/library,/topic/t-os,/note/n-cpu,/snap/t-os,'
-          '/generating/t-os,/failed/t-os,/keep/n-cpu,/flashcards,/search,'
-          '/topic/new')
-      .split(',');
+  final routes =
+      (Platform.environment['SNAP_ROUTES'] ??
+              '/welcome,/sign-in,/library,/topic/t-os,/note/n-cpu,/snap/t-os,'
+                  '/generating/t-os,/failed/t-os,/keep/n-cpu,/flashcards,/search,'
+                  '/topic/new')
+          .split(',');
   testWidgets('screen snapshots', (tester) async {
     if (out == null) return;
     await tester.runAsync(_loadFonts);
@@ -78,6 +81,12 @@ void main() {
       await shot(r.replaceAll('/', '_').replaceFirst('_', ''));
     }
     c.read(routerProvider).go('/');
-    await tester.pumpAndSettle(const Duration(milliseconds: 100), EnginePhase.sendSemanticsUpdate, const Duration(seconds: 5)).catchError((_) => 0);
+    await tester
+        .pumpAndSettle(
+          const Duration(milliseconds: 100),
+          EnginePhase.sendSemanticsUpdate,
+          const Duration(seconds: 5),
+        )
+        .catchError((_) => 0);
   });
 }

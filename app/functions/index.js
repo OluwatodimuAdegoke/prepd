@@ -1,5 +1,10 @@
-// Cloud Functions for Slide-to-Notes. Everything that needs a secret or
-// the Admin SDK runs here, never in the app.
+// Cloud Functions for Prepd. Everything that needs a secret or the Admin
+// SDK runs here, never in the app. The Gemini key is a Cloud secret
+// (GEMINI_API_KEY); the app never sees it.
+//
+// Syllabus: the app uploads the PDF or photos to users/{uid}/syllabi/ and
+//   calls readSyllabus, which reads them in one AI request, deletes them,
+//   and returns what it found for the app to show for review.
 //
 // Generation:
 //   1. The app calls startGeneration({ topicId, slideIds? }) once the
@@ -15,9 +20,12 @@ import { setGlobalOptions } from 'firebase-functions';
 import { onDocumentCreated } from 'firebase-functions/firestore';
 import { HttpsError, onCall } from 'firebase-functions/https';
 import { logger } from 'firebase-functions/logger';
-import { defineString } from 'firebase-functions/params';
+import { defineSecret, defineString } from 'firebase-functions/params';
 
 import { engineFor } from './lib/engines.js';
+import { AiBusyError, askForJson, MAX_INLINE_BYTES } from './lib/gemini.js';
+import { geminiEngine } from './lib/slides_gemini.js';
+import { cleanSyllabus, SYLLABUS_SCHEMA, SYLLABUS_SYSTEM, syllabusPrompt } from './lib/syllabus.js';
 import { hasNotesLeft, mapLimited, pickSlides } from './lib/jobs.js';
 import { buildNote } from './lib/note.js';
 
@@ -29,6 +37,18 @@ setGlobalOptions({ region: 'us-central1', maxInstances: 2 });
 
 /** Which engine reads slides. Change it in functions/.env, no code change. */
 const SLIDE_ENGINE = defineString('SLIDE_ENGINE', { default: 'stand-in-1' });
+
+/** Gemini: the key is a secret; the model is a setting in functions/.env. */
+const GEMINI_KEY = defineSecret('GEMINI_API_KEY');
+const GEMINI_MODEL = defineString('GEMINI_MODEL', { default: 'gemini-flash-lite-latest' });
+
+/** Syllabus reads per person per day (the free AI quota is shared). */
+const SYLLABUS_PER_DAY = 10;
+
+function pickEngine(id) {
+  if (id === 'gemini') return geminiEngine({ apiKey: GEMINI_KEY.value(), model: GEMINI_MODEL.value() });
+  return engineFor(id);
+}
 
 const userRef = (uid) => db.collection('users').doc(uid);
 
@@ -77,7 +97,13 @@ export const startGeneration = onCall(async (request) => {
 });
 
 export const runGeneration = onDocumentCreated(
-  { document: 'users/{uid}/jobs/{jobId}', timeoutSeconds: 540, memory: '1GiB', retry: false },
+  {
+    document: 'users/{uid}/jobs/{jobId}',
+    timeoutSeconds: 540,
+    memory: '1GiB',
+    retry: false,
+    secrets: [GEMINI_KEY],
+  },
   async (event) => {
     const { uid } = event.params;
     const jobRef = event.data.ref;
@@ -95,7 +121,7 @@ export const runGeneration = onDocumentCreated(
       jobRef.update({ ...fields, updatedAt: FieldValue.serverTimestamp() });
 
     try {
-      const engine = engineFor(claimed.engine);
+      const engine = pickEngine(claimed.engine);
       const user = userRef(uid);
       const [topicSnap, ...slideSnaps] = await Promise.all([
         user.collection('topics').doc(claimed.topicId).get(),
@@ -105,25 +131,35 @@ export const runGeneration = onDocumentCreated(
       if (slides.length !== claimed.slideIds.length) throw new Error('Some slides were deleted.');
       slides.sort((a, b) => a.number - b.number);
 
-      // Read each slide, reusing an earlier reading of the same photo.
       const bucket = getStorage().bucket();
-      let done = 0;
-      const readings = await mapLimited(slides, 3, async (slide, i) => {
-        const cacheRef = slide.hash ? db.collection('extractions').doc(`${slide.hash}_${engine.id}`) : null;
-        const cached = cacheRef ? await cacheRef.get() : null;
-        let reading = cached?.exists ? cached.data().reading : null;
-        if (!reading) {
-          const [image] = await bucket.file(slide.storagePath).download();
-          reading = await engine.readSlide({ image, number: i + 1, mimeType: 'image/jpeg' });
-          if (cacheRef) await cacheRef.set({ reading, createdAt: FieldValue.serverTimestamp() });
-        }
-        done++;
-        await progress({ done });
-        return reading;
-      });
-
-      await progress({ stage: 'writing' });
-      const written = await engine.writeNote({ topic: topicSnap.data() ?? {}, readings });
+      let written;
+      if (engine.readsWholeDeck) {
+        // All slides in one request, so ideas that span slides stay together.
+        const images = await mapLimited(slides, 4, async (slide) => {
+          const [data] = await bucket.file(slide.storagePath).download();
+          return { data, mimeType: 'image/jpeg' };
+        });
+        await progress({ done: slides.length, stage: 'writing' });
+        written = await engine.writeNoteFromImages({ topic: topicSnap.data() ?? {}, images });
+      } else {
+        // Read each slide, reusing an earlier reading of the same photo.
+        let done = 0;
+        const readings = await mapLimited(slides, 3, async (slide, i) => {
+          const cacheRef = slide.hash ? db.collection('extractions').doc(`${slide.hash}_${engine.id}`) : null;
+          const cached = cacheRef ? await cacheRef.get() : null;
+          let reading = cached?.exists ? cached.data().reading : null;
+          if (!reading) {
+            const [image] = await bucket.file(slide.storagePath).download();
+            reading = await engine.readSlide({ image, number: i + 1, mimeType: 'image/jpeg' });
+            if (cacheRef) await cacheRef.set({ reading, createdAt: FieldValue.serverTimestamp() });
+          }
+          done++;
+          await progress({ done });
+          return reading;
+        });
+        await progress({ stage: 'writing' });
+        written = await engine.writeNote({ topic: topicSnap.data() ?? {}, readings });
+      }
       const note = buildNote({
         topicId: claimed.topicId,
         slideCount: slides.length,
@@ -152,7 +188,84 @@ export const runGeneration = onDocumentCreated(
       logger.info('Note made', { uid, jobId: jobRef.id, slides: slides.length, engine: engine.id });
     } catch (err) {
       logger.error('Generation failed', { uid, jobId: jobRef.id, err: err?.message });
-      await progress({ status: 'failed', error: String(err?.message ?? err).slice(0, 300) });
+      await progress({
+        status: 'failed',
+        busy: err instanceof AiBusyError,
+        error: String(err?.message ?? err).slice(0, 300),
+      });
+    }
+  },
+);
+
+/** One syllabus read per call; the person's daily count goes up first. */
+async function takeSyllabusRead(uid, day) {
+  return db.runTransaction(async (tx) => {
+    const ref = userRef(uid);
+    const reads = (await tx.get(ref)).data()?.syllabusReads;
+    const n = reads?.day === day ? reads.n : 0;
+    if (n >= SYLLABUS_PER_DAY) return false;
+    tx.set(ref, { syllabusReads: { day, n: n + 1 } }, { merge: true });
+    return true;
+  });
+}
+
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+export const readSyllabus = onCall(
+  { timeoutSeconds: 180, memory: '512MiB', secrets: [GEMINI_KEY] },
+  async (request) => {
+    const uid = request.auth?.uid;
+    if (!uid) throw new HttpsError('unauthenticated', 'Sign in first.');
+    const { paths, termName, termStart, termEnd, today } = request.data ?? {};
+    const folder = `users/${uid}/syllabi/`;
+    if (
+      !Array.isArray(paths) || paths.length === 0 || paths.length > 12 ||
+      paths.some((p) => typeof p !== 'string' || !p.startsWith(folder) || p.includes('..'))
+    ) {
+      throw new HttpsError('invalid-argument', 'Which syllabus files?');
+    }
+    const day = typeof today === 'string' && ISO_DAY.test(today) ? today : new Date().toISOString().slice(0, 10);
+
+    const bucket = getStorage().bucket();
+    try {
+      if (!(await takeSyllabusRead(uid, day))) {
+        throw new HttpsError('resource-exhausted', `That’s ${SYLLABUS_PER_DAY} syllabi today. Try again tomorrow.`);
+      }
+      const files = await Promise.all(
+        paths.map(async (p) => {
+          const file = bucket.file(p);
+          const [[data], [meta]] = await Promise.all([file.download(), file.getMetadata()]);
+          return { data, mimeType: meta.contentType || 'application/octet-stream' };
+        }),
+      );
+      if (files.reduce((n, f) => n + f.data.length, 0) > MAX_INLINE_BYTES) {
+        throw new HttpsError('invalid-argument', 'That syllabus is too big. Try fewer pages.');
+      }
+      const raw = await askForJson({
+        apiKey: GEMINI_KEY.value(),
+        model: GEMINI_MODEL.value(),
+        system: SYLLABUS_SYSTEM,
+        prompt: syllabusPrompt({
+          termName: typeof termName === 'string' ? termName.slice(0, 60) : '',
+          termStart: ISO_DAY.test(termStart ?? '') ? termStart : '',
+          termEnd: ISO_DAY.test(termEnd ?? '') ? termEnd : '',
+          today: day,
+          isPdf: files.some((f) => f.mimeType === 'application/pdf'),
+        }),
+        files,
+        schema: SYLLABUS_SCHEMA,
+      });
+      const found = cleanSyllabus(raw);
+      logger.info('Syllabus read', { uid, items: found.items.length, meetings: found.meetings.length });
+      return found;
+    } catch (err) {
+      if (err instanceof HttpsError) throw err;
+      if (err instanceof AiBusyError) throw new HttpsError('resource-exhausted', err.message);
+      logger.error('Syllabus read failed', { uid, err: err?.message });
+      throw new HttpsError('internal', 'Couldn’t read that syllabus. Try again, or type it in.');
+    } finally {
+      // The files were only needed for this read.
+      await Promise.all(paths.map((p) => bucket.file(p).delete().catch(() => {})));
     }
   },
 );

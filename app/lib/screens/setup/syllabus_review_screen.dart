@@ -6,17 +6,17 @@ import '../../models/planner.dart';
 import '../../providers/library_provider.dart';
 import '../../providers/planner_provider.dart';
 import '../../theme/app_colors.dart';
+import '../../services/syllabus_reader.dart';
 import '../../widgets/prepd_ui.dart';
 
 /// What the syllabus reader found, to check before anything is saved:
 /// course details, class times, grade weights and every dated item. Items
 /// the reader was unsure of are outlined in amber. Untick what you don't
-/// want.
-///
-/// Frontend phase: shows a sample result. The real reader is a server
-/// function added in the backend phase (one AI call per syllabus).
+/// want. With no [result] (preview), shows a sample.
 class SyllabusReviewScreen extends ConsumerStatefulWidget {
-  const SyllabusReviewScreen({super.key});
+  const SyllabusReviewScreen({super.key, this.result});
+
+  final SyllabusResult? result;
 
   @override
   ConsumerState<SyllabusReviewScreen> createState() => _SyllabusReviewState();
@@ -29,102 +29,39 @@ class _Found {
 }
 
 class _SyllabusReviewState extends ConsumerState<SyllabusReviewScreen> {
-  late final List<_Found> _items;
-  static const _code = 'PHY 201';
-  static const _name = 'Electricity and Magnetism';
-  static const _meetings = [
-    Meeting(weekday: 1, start: 11 * 60, end: 11 * 60 + 50, room: 'PHYS 140'),
-    Meeting(weekday: 3, start: 11 * 60, end: 11 * 60 + 50, room: 'PHYS 140'),
-    Meeting(weekday: 5, start: 11 * 60, end: 11 * 60 + 50, room: 'PHYS 140'),
-  ];
-  static const _weights = [
-    GradeWeight('Homework', 20),
-    GradeWeight('Labs', 20),
-    GradeWeight('Midterms', 30),
-    GradeWeight('Final', 30),
-  ];
+  late final SyllabusResult _r = widget.result ?? sampleSyllabus();
+  late final List<_Found> _items = [for (final d in _r.items) _Found(d)];
 
-  @override
-  void initState() {
-    super.initState();
-    final today = dateOnly(DateTime.now());
-    DateTime at(int d, int h, [int m = 0]) =>
-        DateTime(today.year, today.month, today.day + d, h, m);
-    Deadline d(
-      String id,
-      ItemType type,
-      String title,
-      DateTime? due, {
-      double? weight,
-      String room = '',
-      bool check = false,
-      int page = 2,
-    }) => Deadline(
-      id: id,
-      topicId: '',
-      type: type,
-      title: title,
-      due: due,
-      weight: weight,
-      room: room,
-      needsCheck: check,
-      source: 'Syllabus, page $page',
-    );
-    _items = [
-      _Found(
-        d(
-          'hw9',
-          ItemType.assignment,
-          'Homework 9: Gauss’s law',
-          at(3, 23, 59),
-          weight: 2,
-        ),
-      ),
-      _Found(
-        d(
-          'lab8',
-          ItemType.assignment,
-          'Lab 8: RC circuits',
-          at(5, 17),
-          weight: 2.5,
-        ),
-      ),
-      _Found(
-        d(
-          'mid2',
-          ItemType.exam,
-          'Midterm 2',
-          at(10, 11),
-          weight: 15,
-          room: 'PHYS 140',
-          page: 3,
-        ),
-      ),
-      _Found(
-        d('quiz6', ItemType.quiz, 'Quiz 6: magnetic fields', null, check: true),
-      ),
-      _Found(
-        d(
-          'proj',
-          ItemType.project,
-          'Final project: motor build',
-          at(20, 23, 59),
-          check: true,
-          page: 4,
-        ),
-      ),
-      _Found(
-        d(
-          'final',
-          ItemType.exam,
-          'Final exam',
-          at(28, 8),
-          weight: 30,
-          room: 'PHYS 110',
-          page: 3,
-        ),
-      ),
-    ];
+  /// A short code for the badge and course list, even if the syllabus
+  /// had none.
+  String get _code {
+    if (_r.code.isNotEmpty) return _r.code;
+    final words = _r.name.split(RegExp(r'\s+')).where((w) => w.isNotEmpty);
+    final initials = words.take(3).map((w) => w[0].toUpperCase()).join();
+    return initials.isEmpty ? 'COURSE' : initials;
+  }
+
+  String get _name => _r.name.isNotEmpty ? _r.name : _code;
+
+  /// "Mon, Wed, Fri · 11:00 · PHYS 140", one line per distinct time.
+  String get _classLine {
+    final groups = <String, List<int>>{};
+    for (final m in _r.meetings) {
+      final key = '${m.start}|${m.room}';
+      groups.putIfAbsent(key, () => []).add(m.weekday);
+    }
+    return groups.entries
+        .map((e) {
+          final parts = e.key.split('|');
+          final start = int.parse(parts[0]);
+          final days = (e.value..sort())
+              .map((d) => weekdayShort[d - 1])
+              .join(', ');
+          final time =
+              '${(start ~/ 60).toString().padLeft(2, '0')}:${(start % 60).toString().padLeft(2, '0')}';
+          return [days, time, if (parts[1].isNotEmpty) parts[1]].join(' · ');
+        })
+        .join('\n');
   }
 
   void _save() {
@@ -138,10 +75,10 @@ class _SyllabusReviewState extends ConsumerState<SyllabusReviewScreen> {
       CourseInfo(
         topicId: topic.id,
         termId: termId,
-        section: '01',
-        instructor: 'Dr. R. Okoro',
-        meetings: _meetings,
-        weights: _weights,
+        section: _r.section,
+        instructor: _r.instructor,
+        meetings: _r.meetings,
+        weights: _r.weights,
       ),
     );
     planner.addDeadlines([
@@ -149,6 +86,7 @@ class _SyllabusReviewState extends ConsumerState<SyllabusReviewScreen> {
         if (f.keep)
           Deadline(
             id: 'd-${topic.id}-${f.deadline.id}',
+            endsAt: f.deadline.endsAt,
             topicId: topic.id,
             type: f.deadline.type,
             title: f.deadline.title,
@@ -165,7 +103,6 @@ class _SyllabusReviewState extends ConsumerState<SyllabusReviewScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final now = DateTime.now();
     final kept = _items.where((f) => f.keep).length;
     final unsure = _items.where((f) => f.keep && f.deadline.needsCheck).length;
     return Scaffold(
@@ -198,15 +135,17 @@ class _SyllabusReviewState extends ConsumerState<SyllabusReviewScreen> {
                 ),
               ],
             ),
-            const SizedBox(height: 14),
-            SoftCard(
-              outline: AppColors.border,
-              padding: const EdgeInsets.all(12),
-              child: Text(
-                'Sample result: reading real syllabi arrives with the backend. Saving adds this sample course.',
-                style: TextStyle(color: AppColors.muted, fontSize: 12.5),
+            if (_r.sample) ...[
+              const SizedBox(height: 14),
+              SoftCard(
+                outline: AppColors.border,
+                padding: const EdgeInsets.all(12),
+                child: Text(
+                  'Sample result (preview has no server). Saving adds this sample course.',
+                  style: TextStyle(color: AppColors.muted, fontSize: 12.5),
+                ),
               ),
-            ),
+            ],
             const SizedBox(height: 14),
             SoftCard(
               child: Column(
@@ -222,9 +161,9 @@ class _SyllabusReviewState extends ConsumerState<SyllabusReviewScreen> {
                           color: AppColors.topicColors[5],
                           borderRadius: BorderRadius.circular(14),
                         ),
-                        child: const Text(
-                          'PHY',
-                          style: TextStyle(
+                        child: Text(
+                          _code.split(' ').first.characters.take(4).toString(),
+                          style: const TextStyle(
                             color: AppColors.onTopic,
                             fontWeight: FontWeight.w800,
                             fontSize: 11,
@@ -238,7 +177,11 @@ class _SyllabusReviewState extends ConsumerState<SyllabusReviewScreen> {
                           children: [
                             Text('$_code · $_name', style: heading(16)),
                             Text(
-                              'Section 01 · Dr. R. Okoro',
+                              [
+                                if (_r.section.isNotEmpty)
+                                  'Section ${_r.section}',
+                                if (_r.instructor.isNotEmpty) _r.instructor,
+                              ].join(' · '),
                               style: TextStyle(
                                 color: AppColors.muted,
                                 fontSize: 13,
@@ -249,28 +192,33 @@ class _SyllabusReviewState extends ConsumerState<SyllabusReviewScreen> {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Text(
-                        'Class',
-                        style: TextStyle(
-                          color: AppColors.muted,
-                          fontSize: 13.5,
+                  if (_r.meetings.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Class',
+                          style: TextStyle(
+                            color: AppColors.muted,
+                            fontSize: 13.5,
+                          ),
                         ),
-                      ),
-                      const SizedBox(width: 12),
-                      const Expanded(
-                        child: Text(
-                          'Mon, Wed, Fri · 11:00 · PHYS 140',
-                          textAlign: TextAlign.end,
-                          style: TextStyle(fontWeight: FontWeight.w700),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(
+                            _classLine,
+                            textAlign: TextAlign.end,
+                            style: const TextStyle(fontWeight: FontWeight.w700),
+                          ),
                         ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-                  const _WeightsLine(weights: _weights),
+                      ],
+                    ),
+                  ],
+                  if (_r.weights.isNotEmpty) ...[
+                    const SizedBox(height: 14),
+                    _WeightsLine(weights: _r.weights),
+                  ],
                 ],
               ),
             ),
@@ -278,7 +226,12 @@ class _SyllabusReviewState extends ConsumerState<SyllabusReviewScreen> {
             Row(
               children: [
                 Expanded(
-                  child: Text('${_items.length} deadlines', style: heading(19)),
+                  child: Text(
+                    _items.isEmpty
+                        ? 'No dated items found'
+                        : '${_items.length} deadline${_items.length == 1 ? '' : 's'}',
+                    style: heading(19),
+                  ),
                 ),
                 if (unsure > 0)
                   Text(
@@ -317,9 +270,9 @@ class _SyllabusReviewState extends ConsumerState<SyllabusReviewScreen> {
                               Text(f.deadline.title, style: heading(14.5)),
                               Text(
                                 f.deadline.due == null
-                                    ? 'Date TBA in class · we’ll remind you'
+                                    ? 'No date given · add it when you know'
                                     : f.deadline.needsCheck
-                                    ? '“Week ${f.deadline.due!.difference(now).inDays ~/ 7 + 1}” · check the day'
+                                    ? '${dayLabel(f.deadline.due!)} · check this'
                                     : '${dayLabel(f.deadline.due!)} · ${hm(f.deadline.due!)}',
                                 style: TextStyle(
                                   fontSize: 12.5,
@@ -350,7 +303,10 @@ class _SyllabusReviewState extends ConsumerState<SyllabusReviewScreen> {
       ),
       bottomNavigationBar: SafeArea(
         minimum: const EdgeInsets.fromLTRB(22, 8, 22, 16),
-        child: BigButton(label: 'Save course + $kept deadlines', onTap: _save),
+        child: BigButton(
+          label: 'Save course + $kept deadline${kept == 1 ? '' : 's'}',
+          onTap: _save,
+        ),
       ),
     );
   }

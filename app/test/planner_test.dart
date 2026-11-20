@@ -9,6 +9,7 @@ import 'package:prepd/providers/focus_timer.dart';
 import 'package:prepd/providers/library_provider.dart';
 import 'package:prepd/providers/planner_provider.dart';
 import 'package:prepd/router.dart';
+import 'package:prepd/services/syllabus_reader.dart';
 import 'package:prepd/theme/app_theme.dart';
 
 Future<ProviderContainer> _signedIn(WidgetTester tester) async {
@@ -168,6 +169,49 @@ void main() {
     expect(c.read(plannerProvider).deadlinesFor(phy.id), hasLength(5));
     expect(c.read(plannerProvider).course(phy.id)!.meetings, hasLength(3));
     expect(find.text('Electricity and Magnetism'), findsOneWidget);
+  });
+
+  testWidgets('Choose PDF reads the syllabus and opens the review', (
+    tester,
+  ) async {
+    final c = await _signedIn(tester);
+    c.read(routerProvider).push('/course/add');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Choose PDF'));
+    await tester.pump();
+    expect(find.text('Reading your syllabus'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+    expect(find.text('Reading your syllabus'), findsNothing);
+    expect(find.text('Check what we found'), findsOneWidget);
+    expect(find.text('PHY 201 · Electricity and Magnetism'), findsOneWidget);
+  });
+
+  testWidgets('a real result with no code or dates still saves', (
+    tester,
+  ) async {
+    final c = await _signedIn(tester);
+    final result = syllabusFromJson({
+      'code': '',
+      'name': 'Organic Chemistry',
+      'meetings': [],
+      'weights': [],
+      'items': [
+        {'type': 'exam', 'title': 'Midterm', 'date': '', 'unsure': true},
+      ],
+    });
+    c.read(routerProvider).push('/course/review', extra: result);
+    await tester.pumpAndSettle();
+    expect(find.text('OC · Organic Chemistry'), findsOneWidget);
+    expect(find.text('No date given · add it when you know'), findsOneWidget);
+    expect(find.textContaining('Sample result'), findsNothing);
+    await tester.tap(find.text('Save course + 1 deadline'));
+    await tester.pumpAndSettle();
+    final oc = c.read(libraryProvider).topics.firstWhere((t) => t.code == 'OC');
+    expect(
+      c.read(plannerProvider).deadlinesFor(oc.id).single.needsCheck,
+      isTrue,
+    );
   });
 
   testWidgets('add a course by typing it in, with class times', (tester) async {

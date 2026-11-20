@@ -1,4 +1,7 @@
+import 'package:file_picker/file_picker.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -6,6 +9,7 @@ import '../../models/models.dart';
 import '../../models/planner.dart';
 import '../../providers/library_provider.dart';
 import '../../providers/planner_provider.dart';
+import '../../services/syllabus_reader.dart';
 import '../../theme/app_colors.dart';
 import '../../widgets/prepd_ui.dart';
 
@@ -52,6 +56,104 @@ class _Weight {
 }
 
 class _CourseFormState extends ConsumerState<CourseFormScreen> {
+  /// Picks the syllabus (a PDF, or photos of each page), has the server
+  /// read it, and opens the review screen. Preview has no server or
+  /// picker, so it goes straight to a sample.
+  Future<void> _readSyllabus({required bool pdf}) async {
+    final files = Firebase.apps.isEmpty
+        ? const <SyllabusFile>[]
+        : pdf
+        ? await _pickPdf()
+        : await _snapPages();
+    if (files == null || !mounted) return;
+    final reader = ref.read(syllabusReaderProvider);
+    final term = ref.read(plannerProvider).term;
+    final messenger = ScaffoldMessenger.of(context);
+    final router = GoRouter.of(context);
+    final rootNav = Navigator.of(context, rootNavigator: true);
+    showDialog<void>(
+      context: context,
+      useRootNavigator: true,
+      barrierDismissible: false,
+      builder: (_) => const _ReadingDialog(),
+    );
+    try {
+      final result = await reader.read(files, term: term);
+      rootNav.pop();
+      router.push('/course/review', extra: result);
+    } on SyllabusReadFailed catch (e) {
+      rootNav.pop();
+      messenger.showSnackBar(SnackBar(content: Text(e.message)));
+    } catch (_) {
+      rootNav.pop();
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Couldn’t read that syllabus. Try again, or type it in.',
+          ),
+        ),
+      );
+    }
+  }
+
+  Future<List<SyllabusFile>?> _pickPdf() async {
+    final picked = await FilePicker.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: const ['pdf'],
+    );
+    if (picked.isEmpty) return null;
+    final bytes = await picked.first.readAsBytes();
+    if (bytes.length > 10 * 1024 * 1024) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'That PDF is over 10 MB. Try photos of the dated pages.',
+            ),
+          ),
+        );
+      }
+      return null;
+    }
+    return [SyllabusFile(bytes, 'application/pdf')];
+  }
+
+  /// Photos, one page at a time, until "Read it".
+  Future<List<SyllabusFile>?> _snapPages() async {
+    final picker = ImagePicker();
+    final pages = <SyllabusFile>[];
+    while (pages.length < 12) {
+      final shot = await picker.pickImage(
+        source: ImageSource.camera,
+        maxWidth: 2000,
+        imageQuality: 80,
+      );
+      if (shot == null) break;
+      pages.add(SyllabusFile(await shot.readAsBytes(), 'image/jpeg'));
+      if (!mounted) return null;
+      final more = await showDialog<bool>(
+        context: context,
+        useRootNavigator: true,
+        builder: (context) => AlertDialog(
+          title: Text('Page ${pages.length} added'),
+          content: const Text('Snap the pages with dates and grade weights.'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Add a page'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Read it'),
+            ),
+          ],
+        ),
+      );
+      if (more != true) break;
+    }
+    return pages.isEmpty ? null : pages;
+  }
+
   final _code = TextEditingController();
   final _name = TextEditingController();
   final _section = TextEditingController();
@@ -251,8 +353,8 @@ class _CourseFormState extends ConsumerState<CourseFormScreen> {
             if (!_editing) ...[
               const SizedBox(height: 16),
               _SyllabusShortcut(
-                onPdf: () => context.push('/course/review?from=pdf'),
-                onPhotos: () => context.push('/course/review?from=photos'),
+                onPdf: () => _readSyllabus(pdf: true),
+                onPhotos: () => _readSyllabus(pdf: false),
               ),
               const SizedBox(height: 18),
               Row(
@@ -674,6 +776,42 @@ class _SyllabusShortcut extends StatelessWidget {
             ],
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _ReadingDialog extends StatelessWidget {
+  const _ReadingDialog();
+
+  @override
+  Widget build(BuildContext context) {
+    return PopScope(
+      canPop: false,
+      child: AlertDialog(
+        content: Row(
+          children: [
+            const SizedBox.square(
+              dimension: 28,
+              child: CircularProgressIndicator(strokeWidth: 3),
+            ),
+            const SizedBox(width: 18),
+            Expanded(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Reading your syllabus', style: heading(16)),
+                  const SizedBox(height: 2),
+                  Text(
+                    'Usually under a minute.',
+                    style: TextStyle(color: AppColors.muted, fontSize: 13),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

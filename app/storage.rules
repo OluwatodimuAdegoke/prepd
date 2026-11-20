@@ -11,6 +11,15 @@ service firebase.storage {
         && request.resource.contentType.matches('image/.*');
     }
 
+    // A syllabus waiting to be read: PDF or photos, under 10 MB each. The
+    // app can only add files; readSyllabus reads and then deletes them.
+    match /users/{uid}/syllabi/{file} {
+      allow create: if request.auth != null && request.auth.uid == uid
+        && request.resource.size < 10 * 1024 * 1024
+        && (request.resource.contentType == 'application/pdf'
+            || request.resource.contentType.matches('image/.*'));
+    }
+
     // Everything else: no access from the app.
     match /{allPaths=**} {
       allow read, write: if false;
