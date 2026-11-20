@@ -187,7 +187,7 @@ export const runGeneration = onDocumentCreated(
       });
       logger.info('Note made', { uid, jobId: jobRef.id, slides: slides.length, engine: engine.id });
     } catch (err) {
-      logger.error('Generation failed', { uid, jobId: jobRef.id, err: err?.message });
+      logger.error('Generation failed', { uid, jobId: jobRef.id, err: err?.message, cause: err?.cause });
       await progress({
         status: 'failed',
         busy: err instanceof AiBusyError,
@@ -260,7 +260,14 @@ export const readSyllabus = onCall(
       return found;
     } catch (err) {
       if (err instanceof HttpsError) throw err;
-      if (err instanceof AiBusyError) throw new HttpsError('resource-exhausted', err.message);
+      if (err instanceof AiBusyError) {
+        logger.warn('Syllabus read: AI busy', { uid, cause: err.cause });
+        // Nothing was read, so it doesn't count toward today's reads.
+        await userRef(uid)
+          .update({ 'syllabusReads.n': FieldValue.increment(-1) })
+          .catch(() => {});
+        throw new HttpsError('resource-exhausted', err.message);
+      }
       logger.error('Syllabus read failed', { uid, err: err?.message });
       throw new HttpsError('internal', 'Couldn’t read that syllabus. Try again, or type it in.');
     } finally {

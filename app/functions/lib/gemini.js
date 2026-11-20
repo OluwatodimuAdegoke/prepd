@@ -7,10 +7,17 @@ import { GoogleGenAI } from '@google/genai';
 export const MAX_INLINE_BYTES = 14 * 1024 * 1024;
 
 export class AiBusyError extends Error {
-  constructor(message = 'The AI is busy right now. Try again in a minute.') {
+  /** [cause] is Google's own message, for the logs. */
+  constructor(cause = '', message = 'The AI is busy right now. Try again in a minute.') {
     super(message);
     this.name = 'AiBusyError';
+    this.cause = cause;
   }
+}
+
+/** The models to try in order: the configured one, then the fallbacks. */
+export function modelList(model) {
+  return [...new Set(String(model).split(',').map((m) => m.trim()).filter(Boolean))];
 }
 
 /**
@@ -31,7 +38,6 @@ export async function askForJson({ apiKey, model, system, prompt, files, schema,
   if (total > MAX_INLINE_BYTES) throw new Error('Those files are too big to read in one go.');
 
   const request = {
-    model,
     contents: [
       {
         role: 'user',
@@ -50,17 +56,28 @@ export async function askForJson({ apiKey, model, system, prompt, files, schema,
   };
 
   const send = generate ?? ((req) => new GoogleGenAI({ apiKey }).models.generateContent(req));
+  // [model] may list fallbacks ("a,b"): when one is out of quota or
+  // overloaded (or unknown), try the next.
   let res;
-  try {
-    res = await send(request);
-  } catch (err) {
-    const status = err?.status ?? err?.code;
-    // 429: the free tier's per-minute or daily limit. 503: overloaded.
-    if (status === 429 || status === 503 || /RESOURCE_EXHAUSTED|UNAVAILABLE/.test(String(err?.message))) {
-      throw new AiBusyError();
+  const busy = [];
+  for (const m of modelList(model)) {
+    try {
+      res = await send({ ...request, model: m });
+      break;
+    } catch (err) {
+      const status = err?.status ?? err?.code;
+      const text = String(err?.message ?? err);
+      // 429: the free tier's per-minute or daily limit. 503: overloaded.
+      // 404: that model name isn't offered. 402: the key's project needs
+      // billing set up (paid tier with nothing to pay with).
+      if ([402, 404, 429, 503].includes(status) || /RESOURCE_EXHAUSTED|UNAVAILABLE|NOT_FOUND|PAYMENT/i.test(text)) {
+        busy.push(`${m}: ${text.slice(0, 400)}`);
+        continue;
+      }
+      throw err;
     }
-    throw err;
   }
+  if (!res) throw new AiBusyError(busy.join(' | '));
   const text = res?.text;
   if (!text) throw new Error('The AI returned nothing.');
   try {
