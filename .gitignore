@@ -3,3 +3,8 @@
 # Firebase CLI caches and debug logs
 .firebase/
 *-debug.log
+
+# Firebase config made by `flutterfire configure` (see README › Running it)
+app/lib/firebase_options.dart
+app/android/app/google-services.json
+app/ios/Runner/GoogleService-Info.plist

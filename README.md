@@ -73,19 +73,18 @@ The app tests drive whole flows: signing in, importing a syllabus and saving the
 
 ## Running it
 
-You need Flutter 3.44+, Node 22 and the Firebase CLI.
+You need Flutter 3.44+, Node 22, the Firebase CLI and a Firebase project of your own. The project's Firebase config isn't in the repo.
 
 ```bash
 cd app
 flutter pub get
-flutter run                            # runs with sample data if Firebase isn't set up
+flutterfire configure                  # writes lib/firebase_options.dart and android/app/google-services.json (git-ignored)
+firebase deploy                        # Firestore and Storage rules, Cloud Functions
+firebase functions:secrets:set GEMINI_API_KEY
+flutter run
 ```
 
-To run against your own Firebase project:
-
-1. Run `flutterfire configure`.
-2. Deploy the rules and functions with `firebase deploy`.
-3. Store a Gemini API key with `firebase functions:secrets:set GEMINI_API_KEY`.
+Signed out, or with no server, the app runs on built-in sample data.
 
 ## Background
 
