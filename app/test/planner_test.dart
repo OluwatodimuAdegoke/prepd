@@ -308,6 +308,15 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('cal-month')));
     await tester.pumpAndSettle();
     expect(find.text('MON'), findsOneWidget);
+    // The sample midterm is 6 days out; Month shows tomorrow's month, so
+    // late in a month the midterm is on the next page.
+    final now = DateTime.now();
+    final tomorrow = DateTime(now.year, now.month, now.day + 1);
+    final midterm = DateTime(now.year, now.month, now.day + 6);
+    if (midterm.month != tomorrow.month) {
+      await tester.tap(find.byTooltip('Next month'));
+      await tester.pumpAndSettle();
+    }
     expect(find.text('Midterm'), findsWidgets);
   });
 

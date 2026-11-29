@@ -24,8 +24,12 @@ abstract final class AppText {
     );
     return useGoogleFonts
         ? GoogleFonts.bricolageGrotesque(textStyle: style)
-        : style;
+        : style.copyWith(fontFamily: offlineDisplayFamily);
   }
+
+  /// Heading font when Google Fonts is off (screenshots load one under
+  /// this name; plain tests leave it null).
+  static String? offlineDisplayFamily;
 
   static TextStyle mono(double size, {Color? color, double height = 1.5}) {
     final style = TextStyle(
